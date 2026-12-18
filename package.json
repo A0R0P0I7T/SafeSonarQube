@@ -1,0 +1,11 @@
+{
+  "name": "safe-sonarqube-nightshift",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A durable Omega crew that safely turns eligible SonarQube findings into Tirion-reviewed proposals.",
+  "scripts": {"start":"tsx src/cli.ts run", "scan":"tsx src/cli.ts scan", "report":"tsx src/cli.ts report", "typecheck":"tsc --noEmit"},
+  "dependencies": {"@future-agi/omega-core":"latest","@future-agi/omega-sdk":"latest","@future-agi/omega-memory":"latest","dotenv":"^16.4.7","zod":"^3.24.2"},
+  "devDependencies": {"@types/node":"^22.13.4","tsx":"^4.19.3","typescript":"^5.7.3"},
+  "engines":{"node":">=22.18.0"}
+}

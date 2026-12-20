@@ -12,9 +12,16 @@ export async function withWorktree<T>(repo:string,key:string,fn:(path:string)=>P
  const proposal=resolve('proposals',branch.replace('/','-')); await mkdir('proposals',{recursive:true});
  try { await git('worktree','add','-b',branch,dir,'HEAD');
   await symlink(join(root,'node_modules'),join(dir,'node_modules'),'dir').catch(()=>{});
-  const value=await fn(dir);
+  let value:T;
+  try { value=await fn(dir); }
+  catch(error) {
+   await exec('git',['add','-N','.'],{cwd:dir}).catch(()=>{});
+   const {stdout:diff}=await exec('git',['diff','HEAD','--binary','--',':(exclude)node_modules',':(exclude).scannerwork'],{cwd:dir,maxBuffer:8*1024*1024}).catch(()=>({stdout:''}));
+   if(diff) await writeFile(proposal+'.patch',diff).catch(()=>{});
+   throw error;
+  }
   await exec('git',['add','-N','.'],{cwd:dir}).catch(()=>{});
-  const {stdout:diff}=await exec('git',['diff','HEAD','--binary'],{cwd:dir,maxBuffer:8*1024*1024});
+  const {stdout:diff}=await exec('git',['diff','HEAD','--binary','--',':(exclude)node_modules',':(exclude).scannerwork'],{cwd:dir,maxBuffer:8*1024*1024});
   await writeFile(proposal+'.patch',diff); return {value,diff,proposal:proposal+'.patch'};
  } finally {await exec('git',['worktree','remove','--force',dir],{cwd:root}).catch(()=>{}); await rm(dir,{recursive:true,force:true});}
 }

@@ -35,7 +35,9 @@ View the current digest with `npm run report`. Logs are written to `runs/YYYY-MM
 
 ## Configuration
 
-See [.env.example](.env.example). Begin with a narrow list of known, low-risk rule keys. `MAX_ISSUES_PER_RUN` defaults to five. Prefer a dedicated public sample repository and least-privilege Sonar token.
+See [.env.example](.env.example). Begin with a narrow list of known, low-risk rule keys. `MAX_ISSUES_PER_RUN` defaults to five. Prefer a dedicated public sample repository and least-privilege Sonar token. `SONAR_VERIFICATION_MODE=branch` analyzes each proposal on its isolated branch and requires branch-analysis access. Set it to `main` only for a dedicated disposable Sonar project: proposal scans replace that project's main analysis so the project can verify fixes when branch analysis is unavailable.
+
+If tests or Sonar verification fail after Tirion edits a worktree, the worker still saves the diff under `proposals/` for review; the work item remains rejected and is never merged automatically.
 
 ## Planned event-complete workflow
 

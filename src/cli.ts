@@ -7,6 +7,8 @@ import {withWorktree} from './worktree.js';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {runOmegaCycle} from './omega.js';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import type {WorkItem} from './types.js';
 const limit=Number(process.env.MAX_ISSUES_PER_RUN||5);
 const exec=promisify(execFile);
@@ -16,11 +18,13 @@ async function verify(repo:string){
  if(script){const [bin,...args]=script.split(' ');await exec(bin,args,{cwd:repo,timeout:300000,maxBuffer:4*1024*1024})}
  const scanner=process.env.SONAR_SCANNER;
  if(!scanner) throw new Error('Set SONAR_SCANNER to run analysis on the isolated proposal before acceptance');
- const args=['-Dsonar.projectKey='+process.env.SONAR_PROJECT_KEY,'-Dsonar.host.url='+process.env.SONAR_URL,'-Dsonar.organization='+process.env.SONAR_ORGANIZATION,'-Dsonar.branch.name='+process.env.PROPOSAL_BRANCH,'-Dsonar.sources=src','-Dsonar.qualitygate.wait=true'];
+ const verificationMode=process.env.SONAR_VERIFICATION_MODE||'branch';
+ if(verificationMode!=='branch'&&verificationMode!=='main') throw new Error('SONAR_VERIFICATION_MODE must be branch or main');
+ const args=['-Dsonar.projectKey='+process.env.SONAR_PROJECT_KEY,'-Dsonar.host.url='+process.env.SONAR_URL,'-Dsonar.organization='+process.env.SONAR_ORGANIZATION,...(verificationMode==='branch'?['-Dsonar.branch.name='+process.env.PROPOSAL_BRANCH]:[]),'-Dsonar.sources=src','-Dsonar.working.directory='+join(tmpdir(),`safe-sonar-analysis-${Date.now()}`),'-Dsonar.qualitygate.wait=true'];
  await exec(scanner,args,{cwd:repo,timeout:600000,maxBuffer:4*1024*1024,env:{...process.env,SONAR_TOKEN:process.env.SONAR_TOKEN}});
  const {fetchQualityGateForBranch}=await import('./sonar.js');
- const gate=await fetchQualityGateForBranch(process.env.PROPOSAL_BRANCH||''); if(gate!=='OK') throw new Error(`SonarQube quality gate is ${gate}`);
- return {tests:script??'no test command configured',qualityGate:gate};
+ const gate=verificationMode==='branch'?await fetchQualityGateForBranch(process.env.PROPOSAL_BRANCH||''):await (await import('./sonar.js')).fetchQualityGate(); if(gate!=='OK') throw new Error(`SonarQube quality gate is ${gate}`);
+ return {tests:script??'no test command configured',qualityGate:gate,sonarVerificationMode:verificationMode};
 }
 async function cycle(){const state=await loadState();state.cycle++;const findings=await fetchFindings();state.lastScan=new Date().toISOString();await log('scan_complete',{cycle:state.cycle,count:findings.length});
  for(const f of findings.filter(eligible).slice(0,limit)){if(state.items[f.key])continue;const item:WorkItem={finding:f,status:'working',updatedAt:new Date().toISOString()};state.items[f.key]=item;await saveState(state);await log('finding_claimed',{key:f.key,rule:f.rule});try{const repo=process.env.TARGET_REPO||'.';const result=await withWorktree(repo,f.key,async path=>{const report=await askTirion(f,path);const branch=(await exec('git',['branch','--show-current'],{cwd:path})).stdout.trim();process.env.PROPOSAL_BRANCH=branch;const checks=await verify(path);return {report,checks,branch}});item.report=result.value.report;item.branch=result.value.branch;item.status=result.diff?'needs_review':'rejected';item.updatedAt=new Date().toISOString();await log('proposal_verified',{key:f.key,branch:item.branch,checks:result.value.checks,patch:result.proposal,hasDiff:!!result.diff});}catch(e){item.status='rejected';item.report=String(e);await log('proposal_failed',{key:f.key,error:String(e)});}await saveState(state)}

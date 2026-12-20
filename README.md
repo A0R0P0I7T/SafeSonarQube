@@ -6,7 +6,9 @@ An approval-first overnight worker for reducing a small, allowlisted set of Sona
 
 The worker now uses Omega's `AgentWorkflowRunner` for a durable cycle checkpoint, processes eligible findings in isolated Git worktrees, invokes Tirion, runs the configured local verification command and SonarScanner, waits for the SonarQube quality gate, and saves passing diffs under `proposals/`. Work-item state and timestamped logs survive restarts. No change is merged or pushed automatically.
 
-This is still not a submission-complete hackathon entry: the Omega graph currently invokes a deterministic cycle tool rather than a multi-agent crew with specialist handoffs, and a genuine six-hour unattended run, SonarQube gate pass on main, and pull-the-plug demo have not been performed. The chat subscription configured for Omega is not consumed by this deterministic graph; Tirion uses its own configured model subscription.
+The original SafeSonarQube Sonar project currently has a passing quality gate and no open issues. A six-hour unattended run completed on Dec 20, 2026 against a separate disposable demo project and fixed one reproducible JavaScript issue; its evidence is in [submission/six-hour-run.md](submission/six-hour-run.md). The demo project was used because this SonarCloud organization does not allow non-main branch analysis.
+
+The submission is not complete yet. Omega currently checkpoints a deterministic cycle tool; it does not dispatch specialist AI agents. The six-hour run proved the end-to-end fix path but had only one finding, followed by 23 idle cycles. A short demo video and the event feedback form still need to be completed. The chat subscription configured for Omega is not consumed by this deterministic graph; Tirion uses its own configured model subscription.
 
 ## Safety model
 
@@ -47,7 +49,7 @@ If tests or Sonar verification fail after Tirion edits a worktree, the worker st
 4. A durable Omega checkpoint stores each completed step; the worker resumes after process termination without repeating finished work.
 5. Only verified diffs become review-ready proposals. A morning digest includes successes, failures, skipped issues and links/evidence.
 
-The project needs this integration before claiming it uses Omega or qualifies for the Night Shift challenge. The challenge also requires a genuine six-hour unattended run, public licensed repository, SonarQube quality gate on main, and a <=3 minute demo showing Tirion, Omega and a real stop/restart test.
+The remaining engineering work is specialist-agent handoffs in Omega and a pull-the-plug stop/restart demonstration. The challenge submission also needs the public repository, SonarQube project link, six-hour run log, demo video, and feedback form.
 
 ## License
 

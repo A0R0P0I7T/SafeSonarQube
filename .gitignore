@@ -2,6 +2,7 @@ node_modules/
 dist/
 .env
 .omega/
-data/state.json
-runs/*.jsonl
-!.gitkeep
+data/
+runs/
+.scannerwork/
+proposals/*.patch

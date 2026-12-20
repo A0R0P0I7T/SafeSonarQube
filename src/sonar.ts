@@ -9,3 +9,18 @@ export async function fetchFindings():Promise<Finding[]>{
  const body=await res.json() as {issues?:Array<Record<string,unknown>>};
  return (body.issues??[]).map(i=>({key:String(i.key),rule:String(i.rule),severity:String(i.severity),component:String(i.component),line:typeof i.line==='number'?i.line:undefined,message:String(i.message),type:String(i.type)}));
 }
+export async function fetchQualityGate():Promise<string>{
+ if(!base||!token||!project) throw new Error('Set SonarQube settings in .env');
+ const q=new URLSearchParams({projectKey:project});
+ const res=await fetch(`${base.replace(/\/$/,'')}/api/qualitygates/project_status?${q}`,{headers:{Authorization:`Bearer ${token}`}});
+ if(!res.ok) throw new Error(`SonarQube quality gate API ${res.status}`);
+ const body=await res.json() as {projectStatus?:{status?:string}};
+ return body.projectStatus?.status??'UNKNOWN';
+}
+export async function fetchQualityGateForBranch(branch:string):Promise<string>{
+ if(!base||!token||!project) throw new Error('Set SonarQube settings in .env');
+ const q=new URLSearchParams({projectKey:project,branch});
+ const res=await fetch(`${base.replace(/\/$/,'')}/api/qualitygates/project_status?${q}`,{headers:{Authorization:`Bearer ${token}`}});
+ if(!res.ok) throw new Error(`SonarQube branch quality gate API ${res.status}`);
+ const body=await res.json() as {projectStatus?:{status?:string}}; return body.projectStatus?.status??'UNKNOWN';
+}

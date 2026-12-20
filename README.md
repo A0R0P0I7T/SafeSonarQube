@@ -4,7 +4,9 @@ An approval-first overnight worker for reducing a small, allowlisted set of Sona
 
 ## Status
 
-This is the initial MVP scaffold. SonarQube issue retrieval, rule allowlisting, Tirion invocation, local checkpoints and JSONL run logs are implemented. **The Omega durable workflow integration, isolated worktree per fix, automated test/Sonar verification, and pull-the-plug demo are not complete yet.** Do not treat this version as hackathon submission-ready. The current local JSON checkpoint is a development fallback, not a substitute for Omega's durable workflow runner.
+The worker now uses Omega's `AgentWorkflowRunner` for a durable cycle checkpoint, processes eligible findings in isolated Git worktrees, invokes Tirion, runs the configured local verification command and SonarScanner, waits for the SonarQube quality gate, and saves passing diffs under `proposals/`. Work-item state and timestamped logs survive restarts. No change is merged or pushed automatically.
+
+This is still not a submission-complete hackathon entry: the Omega graph currently invokes a deterministic cycle tool rather than a multi-agent crew with specialist handoffs, and a genuine six-hour unattended run, SonarQube gate pass on main, and pull-the-plug demo have not been performed. The chat subscription configured for Omega is not consumed by this deterministic graph; Tirion uses its own configured model subscription.
 
 ## Safety model
 

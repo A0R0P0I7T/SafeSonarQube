@@ -3,13 +3,30 @@ import {loadState,saveState,log} from './store.js';
 import {fetchFindings} from './sonar.js';
 import {eligible} from './policy.js';
 import {askTirion} from './tirion.js';
+import {withWorktree} from './worktree.js';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {runOmegaCycle} from './omega.js';
 import type {WorkItem} from './types.js';
 const limit=Number(process.env.MAX_ISSUES_PER_RUN||5);
+const exec=promisify(execFile);
+async function verify(repo:string){
+ const pkg=JSON.parse(await (await import('node:fs/promises')).readFile(`${repo}/package.json`,'utf8').catch(()=>'{"scripts":{}}')) as {scripts?:Record<string,string>};
+ const script=process.env.TEST_COMMAND|| (pkg.scripts?.test && pkg.scripts.test!=='echo \\\"Error: no test specified\\\" && exit 1'?'npm test':undefined);
+ if(script){const [bin,...args]=script.split(' ');await exec(bin,args,{cwd:repo,timeout:300000,maxBuffer:4*1024*1024})}
+ const scanner=process.env.SONAR_SCANNER;
+ if(!scanner) throw new Error('Set SONAR_SCANNER to run analysis on the isolated proposal before acceptance');
+ const args=['-Dsonar.projectKey='+process.env.SONAR_PROJECT_KEY,'-Dsonar.host.url='+process.env.SONAR_URL,'-Dsonar.organization='+process.env.SONAR_ORGANIZATION,'-Dsonar.branch.name='+process.env.PROPOSAL_BRANCH,'-Dsonar.sources=src','-Dsonar.qualitygate.wait=true'];
+ await exec(scanner,args,{cwd:repo,timeout:600000,maxBuffer:4*1024*1024,env:{...process.env,SONAR_TOKEN:process.env.SONAR_TOKEN}});
+ const {fetchQualityGateForBranch}=await import('./sonar.js');
+ const gate=await fetchQualityGateForBranch(process.env.PROPOSAL_BRANCH||''); if(gate!=='OK') throw new Error(`SonarQube quality gate is ${gate}`);
+ return {tests:script??'no test command configured',qualityGate:gate};
+}
 async function cycle(){const state=await loadState();state.cycle++;const findings=await fetchFindings();state.lastScan=new Date().toISOString();await log('scan_complete',{cycle:state.cycle,count:findings.length});
- for(const f of findings.filter(eligible).slice(0,limit)){if(state.items[f.key]?.status==='proposed')continue;const item:WorkItem={finding:f,status:'working',updatedAt:new Date().toISOString()};state.items[f.key]=item;await saveState(state);await log('finding_claimed',{key:f.key,rule:f.rule});try{item.report=await askTirion(f);item.status='needs_review';item.updatedAt=new Date().toISOString();await log('proposal_ready',{key:f.key,report:item.report});}catch(e){item.status='rejected';item.report=String(e);await log('proposal_failed',{key:f.key,error:String(e)});}await saveState(state)}
- await saveState(state);console.log(`Cycle ${state.cycle}: scanned ${findings.length}; eligible ${findings.filter(eligible).length}`)}
+ for(const f of findings.filter(eligible).slice(0,limit)){if(state.items[f.key])continue;const item:WorkItem={finding:f,status:'working',updatedAt:new Date().toISOString()};state.items[f.key]=item;await saveState(state);await log('finding_claimed',{key:f.key,rule:f.rule});try{const repo=process.env.TARGET_REPO||'.';const result=await withWorktree(repo,f.key,async path=>{const report=await askTirion(f,path);const branch=(await exec('git',['branch','--show-current'],{cwd:path})).stdout.trim();process.env.PROPOSAL_BRANCH=branch;const checks=await verify(path);return {report,checks,branch}});item.report=result.value.report;item.branch=result.value.branch;item.status=result.diff?'needs_review':'rejected';item.updatedAt=new Date().toISOString();await log('proposal_verified',{key:f.key,branch:item.branch,checks:result.value.checks,patch:result.proposal,hasDiff:!!result.diff});}catch(e){item.status='rejected';item.report=String(e);await log('proposal_failed',{key:f.key,error:String(e)});}await saveState(state)}
+ await saveState(state);const summary={cycle:state.cycle,scanned:findings.length,eligible:findings.filter(eligible).length};console.log(`Cycle ${summary.cycle}: scanned ${summary.scanned}; eligible ${summary.eligible}`);return summary}
 const command=process.argv[2]||'run';
-if(command==='scan') await cycle();
+if(command==='scan') await runOmegaCycle(cycle);
 else if(command==='report'){const s=await loadState();console.log(JSON.stringify({lastScan:s.lastScan,cycle:s.cycle,summary:Object.values(s.items).reduce((a,i)=>(a[i.status]=(a[i.status]||0)+1,a),{} as Record<string,number>),items:Object.values(s.items)},null,2))}
-else if(command==='run'){console.log('Safe SonarQube worker started; interruption is safe because state is checkpointed.');while(true){try{await cycle()}catch(e){console.error(e);await log('cycle_error',{error:String(e)})}await new Promise(r=>setTimeout(r,Number(process.env.POLL_INTERVAL_MINUTES||15)*60_000))}}
+else if(command==='run'){console.log('Safe SonarQube worker started with Omega durable workflow checkpoints.');while(true){try{await runOmegaCycle(cycle)}catch(e){console.error(e);await log('cycle_error',{error:String(e)})}await new Promise(r=>setTimeout(r,Number(process.env.POLL_INTERVAL_MINUTES||15)*60_000))}}
 else throw new Error('Usage: start | scan | report');

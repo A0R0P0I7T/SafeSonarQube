@@ -4,11 +4,11 @@ An approval-first overnight worker for reducing a small, allowlisted set of Sona
 
 ## Status
 
-The worker now uses Omega's `AgentWorkflowRunner` for a durable cycle checkpoint, processes eligible findings in isolated Git worktrees, invokes Tirion, runs the configured local verification command and SonarScanner, waits for the SonarQube quality gate, and saves passing diffs under `proposals/`. Work-item state and timestamped logs survive restarts. No change is merged or pushed automatically.
+The worker uses Omega's `AgentWorkflowRunner` for durable cycle checkpoints. Each eligible finding goes through an Omega CLI triage subagent, Tirion as the implementation agent, and an independent Omega CLI review subagent before local tests and SonarScanner verification. Omega CLI subagents use the configured Tirion provider through `TIRION_BIN`; this supports the existing OAuth subscription without requiring an OpenAI API key. Work runs in isolated Git worktrees, and passing diffs are saved under `proposals/`. No change is merged or pushed automatically.
 
 The original SafeSonarQube Sonar project currently has a passing quality gate and no open issues. A six-hour unattended run completed on Dec 20, 2026 against a separate disposable demo project and fixed one reproducible JavaScript issue; its evidence is in [submission/six-hour-run.md](submission/six-hour-run.md). The demo project was used because this SonarCloud organization does not allow non-main branch analysis.
 
-The submission is not complete yet. Omega currently checkpoints a deterministic cycle tool; it does not dispatch specialist AI agents. The six-hour run proved the end-to-end fix path but had only one finding, followed by 23 idle cycles. A short demo video and the event feedback form still need to be completed. The chat subscription configured for Omega is not consumed by this deterministic graph; Tirion uses its own configured model subscription.
+The six-hour run logged one finding followed by 23 idle cycles. Since then, the new specialist workflow has been verified on the same controlled demo: triage approved the clear fix, Tirion repaired it, review approved it, the test passed, and Sonar closed the issue. See [submission/specialist-cycle.md](submission/specialist-cycle.md). A short demo video and the event feedback form still need to be completed. The chat subscription configured for Omega is used through Tirion-backed Omega CLI subagents rather than a direct Omega model-provider API key.
 
 ## Safety model
 
@@ -43,9 +43,9 @@ If tests or Sonar verification fail after Tirion edits a worktree, the worker st
 
 ## Planned event-complete workflow
 
-1. Omega scan/triage agents fetch SonarQube issues and classify only allowlisted findings.
-2. An Omega handoff invokes Tirion in a disposable worktree for exactly one finding.
-3. A verifier runs the target repo's tests and checks the SonarQube quality gate; failures are discarded and logged.
+1. An Omega triage subagent examines only a rule-allowlisted finding and may skip it.
+2. Omega hands one approved finding to Tirion in a disposable worktree.
+3. An independent Omega review subagent checks the proposal before tests and SonarQube quality-gate verification.
 4. A durable Omega checkpoint stores each completed step; the worker resumes after process termination without repeating finished work.
 5. Only verified diffs become review-ready proposals. A morning digest includes successes, failures, skipped issues and links/evidence.
 
